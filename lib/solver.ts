@@ -1,7 +1,7 @@
 // Core crossword solving algorithm
 
 import { Position, WordPlacement, Grid, Solution, LetterCount } from './types';
-import { isValidWord, getWordSet } from './dictionary';
+import { isValidWord, getWordSet, getHintWordSet, loadHintDictionary } from './dictionary';
 
 // Generate all valid words from available letters
 // Limited to MAX_WORDS to prevent performance issues
@@ -76,9 +76,40 @@ export function generateValidWords(letters: string[]): string[] {
 const HINT_MAX_WORDS = 200;
 const HINT_TIMEOUT_MS = 5000; // 5 seconds
 
+// Memoization cache for hints - key is sorted letters, value is hints array
+const hintCache = new Map<string, string[]>();
+
+// Check if a word can be made from available letters
+function canMakeWord(word: string, availableLetters: LetterCount): boolean {
+  const wordCounts: LetterCount = {};
+  
+  // Count letters needed for the word
+  for (const letter of word) {
+    wordCounts[letter] = (wordCounts[letter] || 0) + 1;
+  }
+  
+  // Check if we have enough of each letter
+  for (const letter in wordCounts) {
+    const needed = wordCounts[letter];
+    const available = availableLetters[letter] || 0;
+    if (needed > available) {
+      return false;
+    }
+  }
+  
+  return true;
+}
+
 function generateHintWords(letters: string[]): string[] {
-  const wordSet = getWordSet();
-  if (!wordSet) {
+  // Check memoization cache
+  const cacheKey = [...letters].map(l => l.toUpperCase()).sort().join('');
+  if (hintCache.has(cacheKey)) {
+    return hintCache.get(cacheKey)!;
+  }
+
+  const hintWordSet = getHintWordSet();
+  if (!hintWordSet) {
+    // Try to load it (async, but we'll handle it)
     return [];
   }
 
@@ -88,8 +119,24 @@ function generateHintWords(letters: string[]): string[] {
     letterCounts[upper] = (letterCounts[upper] || 0) + 1;
   });
 
+  // Pre-filter dictionary: only words that can be made from available letters
+  const filteredWords: string[] = [];
+  for (const word of hintWordSet) {
+    if (canMakeWord(word, letterCounts)) {
+      filteredWords.push(word);
+    }
+  }
+
+  // If no filtered words, return empty and cache it
+  if (filteredWords.length === 0) {
+    hintCache.set(cacheKey, []);
+    return [];
+  }
+
+  // Now use filtered words for recursive generation
   const validWords: string[] = [];
   const checked = new Set<string>();
+  const filteredWordSet = new Set(filteredWords);
   const startTime = Date.now();
   let shouldStop = false;
 
@@ -109,7 +156,7 @@ function generateHintWords(letters: string[]): string[] {
     // If we've reached target length, check if it's valid
     if (current.length === targetLength) {
       const upper = current.toUpperCase();
-      if (!checked.has(upper) && wordSet.has(upper)) {
+      if (!checked.has(upper) && filteredWordSet.has(upper)) {
         validWords.push(upper);
         checked.add(upper);
         if (validWords.length >= HINT_MAX_WORDS) {
@@ -162,11 +209,10 @@ function generateHintWords(letters: string[]): string[] {
     if (Date.now() - lengthStartTime > 1000 && validWords.length >= 3) break;
   }
   
-  // Return whatever words we found, even if incomplete (partial results are better than hanging)
-  return validWords.sort((a, b) => b.length - a.length);
-
-  // Sort by length descending
-  return validWords.sort((a, b) => b.length - a.length);
+  // Sort by length descending and cache the result
+  const result = validWords.sort((a, b) => b.length - a.length);
+  hintCache.set(cacheKey, result);
+  return result;
 }
 
 // Letter rarity scores (higher = rarer, more valuable)
@@ -181,9 +227,12 @@ const LETTER_RARITY: { [letter: string]: number } = {
 
 // Generate hint words - fast function that returns good starting words
 // without solving the full puzzle
-export function generateHints(letters: string[]): string[] {
-  const wordSet = getWordSet();
-  if (!wordSet) {
+export async function generateHints(letters: string[]): Promise<string[]> {
+  // Ensure hint dictionary is loaded
+  await loadHintDictionary();
+  
+  const hintWordSet = getHintWordSet();
+  if (!hintWordSet) {
     return [];
   }
 

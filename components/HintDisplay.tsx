@@ -20,6 +20,9 @@ export default function HintDisplay({ hints, isLoading }: HintDisplayProps) {
         <div style={{ fontSize: '18px', color: '#666', marginBottom: '10px' }}>
           Finding hints...
         </div>
+        <div style={{ fontSize: '14px', color: '#999', marginTop: '10px' }}>
+          Searching dictionary...
+        </div>
         <div style={{
           width: '40px',
           height: '40px',

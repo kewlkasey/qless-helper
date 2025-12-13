@@ -5,11 +5,11 @@ import LetterInput from '@/components/LetterInput';
 import SolutionDisplay from '@/components/SolutionDisplay';
 import HintDisplay from '@/components/HintDisplay';
 import { Solution } from '@/lib/types';
-import { loadDictionary, getWordSet } from '@/lib/dictionary';
+import { loadDictionary, getWordSet, loadHintDictionary } from '@/lib/dictionary';
 import { solveCrossword, generateHints } from '@/lib/solver';
 
 // Version number - increment this when making changes
-const VERSION = '1.2.4';
+const VERSION = '1.3.1';
 
 export default function Home() {
   const [letters, setLetters] = useState<string[]>(Array(13).fill(''));
@@ -19,9 +19,12 @@ export default function Home() {
   const [operation, setOperation] = useState<'solving' | 'hinting' | null>(null);
   const [dictionaryLoaded, setDictionaryLoaded] = useState(false);
 
-  // Load dictionary on mount
+  // Load dictionaries on mount
   useEffect(() => {
-    loadDictionary().then(() => {
+    Promise.all([
+      loadDictionary(),
+      loadHintDictionary() // Pre-load hint dictionary
+    ]).then(() => {
       setDictionaryLoaded(true);
     });
   }, []);
@@ -76,9 +79,9 @@ export default function Home() {
     setHints([]);
 
     // Use setTimeout to allow UI to update
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
-        const hintWords = generateHints(validLetters);
+        const hintWords = await generateHints(validLetters);
         setHints(hintWords);
       } catch (error) {
         console.error('Error getting hint:', error);
